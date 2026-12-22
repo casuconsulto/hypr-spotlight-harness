@@ -1,6 +1,6 @@
-# hypr-harness (Hyprland Spotlight & Quake system operator)
+# hypr-spotlight-harness (hypr-harness)
 
-an intelligent, lightweight, zero-latency system operator command bar, push-to-talk voice agent, and slide-in continuous Quake console for Arch Linux and Hyprland, driven by Google Gemini, with the model negotiated at runtime from Gemini's advertised model list — no model name is hardcoded anywhere. three doors into the same operator: a pill, a microphone, and a console that drops out of the ceiling like it pays rent there.
+a lightweight system-operator command bar, push-to-talk voice agent, and slide-in continuous Quake console for Arch Linux and Hyprland (a Wayland tiling window manager), driven by Google Gemini, with the model negotiated at runtime from Gemini's advertised model list — no model name is hardcoded anywhere. three doors into the same operator: a pill, a microphone, and a console that drops out of the ceiling like it pays rent there.
 
 - **spotlight mode (`SUPER + SPACE`)**: Ephemeral floating pill search bar styled with `wofi`. Fast, one-off system operations, queries, and widget triggers.
 - **voice input mode (`SUPER + SHIFT + SPACE`)**: Push-to-talk speech operator with streaming Voice Activity Detection (VAD). Tap to start talking; auto-stops on silence (or manual re-press) and executes via Gemini multimodal transcription.
@@ -69,7 +69,7 @@ an intelligent, lightweight, zero-latency system operator command bar, push-to-t
 ## repository structure
 
 ```text
-~/.config/hypr/harness/
+hypr-spotlight-harness/   (installed/linked to ~/.config/hypr/harness/)
 ├── bin/
 │   ├── hypr-spotlight       # Wofi Spotlight launcher script
 │   ├── hypr-quake-toggle    # Quake slide-in dropdown toggle script
@@ -85,7 +85,7 @@ an intelligent, lightweight, zero-latency system operator command bar, push-to-t
 ├── executor.ts              # Command runner, notification dispatcher & safety intercepts
 ├── config.ts                # Model negotiation wiring, pins & API key resolver
 ├── model_negotiation.ts     # Runtime model selection vs Gemini's models list (+ tests)
-├── history.ts               # Rolling buffer and persistent SQLite/JSONL history handlers
+├── history.ts               # Rolling buffer and persistent JSONL history handlers
 ├── install.sh               # One-step automated installer
 ├── package.json
 ├── tsconfig.json
@@ -101,8 +101,8 @@ an intelligent, lightweight, zero-latency system operator command bar, push-to-t
 ### 1. one-step automated install (recommended)
 clone the repository anywhere and run the installer — it does the linking, you do the watching:
 ```bash
-git clone https://github.com/<your-user>/hypr-harness.git
-cd hypr-harness
+git clone https://github.com/casuconsulto/hypr-spotlight-harness.git
+cd hypr-spotlight-harness
 ./install.sh
 ```
 the installer automatically:
@@ -201,6 +201,10 @@ hyprctl reload
    - If an error occurs, the console displays the failure and automatically retries with corrected logic.
 
 ---
+
+## tests
+
+`bun test` runs the model-negotiation tests (`model_negotiation.test.ts`).
 
 ## license
 
