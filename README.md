@@ -1,125 +1,114 @@
 # hypr-spotlight-harness (hypr-harness)
 
-a lightweight system-operator command bar, push-to-talk voice agent, and slide-in continuous Quake console for Arch Linux and Hyprland (a Wayland tiling window manager), driven by Google Gemini, with the model negotiated at runtime from Gemini's advertised model list — no model name is hardcoded anywhere. three doors into the same operator: a pill, a microphone, and a console that drops out of the ceiling like it pays rent there.
+a lightweight system-operator command bar, push-to-talk voice agent,
+and slide-in continuous Quake console for Arch Linux and Hyprland
+(a Wayland tiling window manager), driven by Google Gemini, with the
+model negotiated at runtime from Gemini's advertised model list — no
+model name is hardcoded anywhere. three doors into the same operator:
+a pill, a microphone, and a console that drops out of the ceiling
+like it pays rent there.
 
-- **spotlight mode (`SUPER + SPACE`)**: Ephemeral floating pill search bar styled with `wofi`. Fast, one-off system operations, queries, and widget triggers.
-- **voice input mode (`SUPER + SHIFT + SPACE`)**: Push-to-talk speech operator with streaming Voice Activity Detection (VAD). Tap to start talking; auto-stops on silence (or manual re-press) and executes via Gemini multimodal transcription.
-- **quake mode (`SUPER + \``)**: Slide-in dropdown continuous TUI console on a special workspace (`special:quake_operator`). Multi-turn conversations, live pop-up autocomplete for `/` commands and `@` file injections, inline output display, and autonomous self-healing execution loops.
+## the three modes
 
----
+- **spotlight (`SUPER + SPACE`)** — an ephemeral floating pill search
+  bar styled with `wofi`, for fast one-off system operations,
+  queries, and widget triggers. auto-dismisses on focus loss or ESC
+  (`close_on_focus_loss=true`). try `check disk space`, `model`
+  (opens the model picker), or `history pacman`.
+- **voice (`SUPER + SHIFT + SPACE`)** — push-to-talk. tap once and
+  speak naturally; it streams audio at 16kHz mono, calibrates the
+  ambient noise floor, auto-stops after 1.2s of silence (streaming
+  voice activity detection, VAD), and executes via Gemini multimodal
+  transcription. tap again to submit manually instead.
+- **quake (`SUPER + \``)** — a slide-in dropdown console on a special
+  workspace (`special:quake_operator`) for multi-turn conversations.
+  type `/` for a live command dropdown (`/history`, `/model`,
+  `/clear`, `/status`, `/help`, `/reset`, `/exit`) and `@` to
+  autocomplete a file reference; on submit, the referenced file's
+  contents are injected into Gemini's context. pressing the keybind
+  again slides it away.
 
-## key features
+all three share one memory: a rolling context buffer
+(`/tmp/hypr-spotlight.buffer.json`, auto-expires after 15 minutes of
+inactivity) syncs spotlight and voice actions into the quake session,
+and every prompt and outcome is appended as JSON Lines to
+`~/.local/share/hypr-spotlight/history.jsonl`.
 
-### 1. three interaction modes
-- **Spotlight Pill (`SUPER + SPACE`)**:
-  - Floating pill search bar styled with `wofi`.
-  - Auto-dismisses on focus loss or ESC (`close_on_focus_loss=true`).
-- **Push-to-Talk Voice (`SUPER + SHIFT + SPACE`)**:
-  - Streams audio at 16kHz mono.
-  - Dynamically calibrates ambient noise floor and auto-stops after 1.2s of silence.
-  - Can also be manually cut off by tapping the keybind a second time.
-- **Quake Dropdown (`SUPER + \``)**:
-  - Slides in vertically on `special:quake_operator`.
-  - Real-time interactive pop-up menus for slash commands (`/history`, `/model`, `/clear`, `/status`, `/help`, `/reset`, `/exit`) and `@` file references.
-  - Seamless toggle: Pressing `SUPER + \`` opens or slides the console away.
+## how it behaves
 
-### 2. file reference injection (`@file`)
-- Type `@` anywhere in the console to trigger an interactive filesystem autocomplete menu.
-- When submitted, the referenced file's contents are resolved and injected into Gemini's context window.
+- **runtime model negotiation.** on use, the harness asks Gemini's
+  models-list endpoint what currently exists, filters to
+  general-purpose chat models that clear its capability floor
+  (`generateContent`, input ≥ 65,536 tokens, output ≥ 2,048 tokens,
+  specialist embedding/image/audio/live families excluded — the same
+  model also transcribes voice audio), and picks the cheapest
+  sufficient one deterministically. Gemini's list advertises neither
+  pricing nor input modalities, so "cheapest" is approximated by the
+  provider's tier vocabulary (lite-ish < flash < unmarked < pro-ish,
+  stable before preview, newer version first within a tier) and
+  modality is handled by exclusion plus description hints; the full
+  policy and its limits are documented in `model_negotiation.ts`.
+  the advertised list is cached for 24h
+  (`~/.config/hypr/harness/models-cache.json`); a stale cache is used
+  with a warning if the network is down, and with no cache
+  negotiation fails loudly instead of falling back to an invented
+  name. switch models with `/model` in quake or `model` in spotlight
+  — the picker shows what Gemini advertises today, cheapest
+  sufficient first, and a saved choice is honored while Gemini still
+  advertises it. to pin one explicitly, set
+  `HYPR_HARNESS_MODEL=<model-id>` (used verbatim, skips negotiation)
+  or type `/model <model-id>`.
+- **autonomous tool loop.** safe read-only inspection commands
+  (`grep`, `cat`, `hyprctl`, `pacman -Q`, `systemctl status`) run
+  across up to 8 reasoning iterations. if a command fails in quake,
+  its exit code and stderr go back into Gemini for diagnosis and a
+  corrected retry.
+- **output routing.** plain shell output (`df`, `free`, `uptime`,
+  `ip a`) renders inline; tabular data, long output (> 25 lines), or
+  explicit visual guides open in a centered floating kitty window
+  (`hypr-harness-floating`); forms and graphs spawn Wayland-native
+  GTK dialogs via `yad`. safety intercepts put interactive
+  confirmation barriers in front of process flooding, fork bombs,
+  and destructive deletions.
 
-### 3. runtime model negotiation & switcher (`/model`)
-- **No hardcoded model names.** On use, the harness asks Gemini's models-list endpoint what currently exists, filters to general-purpose chat models that clear its capability floor (`generateContent`, input ≥ 65,536 tokens for system prompt + history + inspection output, output ≥ 2,048 tokens, specialist embedding/image/audio/live families excluded — the same model also transcribes voice audio), and picks the cheapest sufficient one deterministically.
-- Gemini's list endpoint advertises neither pricing nor input modalities, so "cheapest" is approximated by the provider's tier vocabulary (lite-ish < flash < unmarked < pro-ish, stable before preview, newer version first within a tier) and modality is handled by exclusion plus description hints. The full policy and its limits are documented in `model_negotiation.ts`.
-- The advertised list is cached on disk for 24h (`~/.config/hypr/harness/models-cache.json`); a stale cache is used with a warning if the network is down, and with no cache negotiation fails loudly instead of falling back to an invented name.
-- Switch models on the fly via `/model` inside Quake (interactive picker) or `model` in Spotlight (2-column GTK table). The picker presents the negotiated models, cheapest sufficient first — what Gemini advertises today, not a baked-in list. A saved picker choice is honored while Gemini still advertises it; if it is retired, the harness warns and negotiates a replacement.
-- To pin a model explicitly, set `HYPR_HARNESS_MODEL=<model-id>` (used verbatim, skips negotiation) or type `/model <model-id>`.
+## prerequisites
 
-### 4. autonomous multi-turn tool loop & self-healing
-- Executes safe read-only inspection commands (`grep`, `cat`, `hyprctl`, `pacman -Q`, `systemctl status`) across up to 8 reasoning iterations.
-- If an executed command fails in the Quake dropdown, the exit code and stderr are fed back into Gemini for automatic error diagnosis and self-healing.
+- Arch Linux (or any Linux distribution running Hyprland under
+  Wayland), Hyprland 0.57+ (`hyprland.lua` or legacy
+  `hyprland.conf`)
+- [Bun](https://bun.sh/) v1.2+, and `kitty`
+- recommended utilities: `ffmpeg` (voice capture and silence
+  detection), `wofi` (the spotlight bar), `yad` (GTK dialogs),
+  `fzf` (terminal wizard fallbacks), `libnotify` (`notify-send`
+  desktop alerts)
 
-### 5. dynamic output routing & safety
-- **Inline Console Output**: Standard shell command outputs (`df`, `free`, `uptime`, `ip a`, etc.) render cleanly inside the console.
-- **Floating Inspector Cards**: Tabular data, long outputs (> 25 lines), or explicit visual guides open in a centered floating Kitty window (`hypr-harness-floating`).
-- **Native GUI Dialogs**: Spawns Wayland-native GTK dialogs via `yad` for visual forms and graphs without blocking or escaping bugs.
-- **Safety Intercepts**: Protects against process flooding (loops spawning multiple windows/apps), fork bombs, or destructive deletions with interactive confirmation barriers.
+## install
 
-### 6. tiered & synchronized memory
-- **Rolling Context Buffer**: Retains conversation turns in `/tmp/hypr-spotlight.buffer.json` (auto-expires after 15 minutes of inactivity).
-- **Cross-Interface Sync**: Any query or action performed in Spotlight or Voice is immediately synchronized into the Quake dropdown session on the next prompt.
-- **Persistent Disk Audit Log**: Appends all past prompts and outcomes as JSON Lines to `~/.local/share/hypr-spotlight/history.jsonl`.
+clone the repository anywhere and run the installer — it does the
+linking, you do the watching:
 
----
-
-## system prerequisites
-
-- **OS**: Arch Linux (or any Linux distribution running Hyprland under Wayland)
-- **Compositor**: Hyprland (0.57+ with `hyprland.lua` or legacy `hyprland.conf`)
-- **Runtime**: [Bun](https://bun.sh/) (v1.2+)
-- **Terminal**: `kitty`
-- **Recommended Utilities**:
-  - `ffmpeg` (for voice capture & silence detection)
-  - `wofi` (used for the Spotlight command bar UI)
-  - `yad` (for native GTK wizard and form dialogs)
-  - `fzf` (for terminal wizard fallbacks)
-  - `libnotify` (`notify-send` for desktop alerts)
-
----
-
-## repository structure
-
-```text
-hypr-spotlight-harness/   (installed/linked to ~/.config/hypr/harness/)
-├── bin/
-│   ├── hypr-spotlight       # Wofi Spotlight launcher script
-│   ├── hypr-quake-toggle    # Quake slide-in dropdown toggle script
-│   └── hypr-voice           # Push-to-talk voice recording & submission script
-├── ui/
-│   ├── style.css            # Dark pill floating CSS theme for wofi
-│   └── wofi.conf            # Dynamic line configuration & window geometry
-├── agent.ts                 # Gemini client, tool definitions & inspection loop
-├── cli.ts                   # Spotlight CLI coordinator, session history & model switcher
-├── quake_console.ts         # Quake TUI console, popup autocomplete & self-healing
-├── vad_record.ts            # Voice Activity Detection streaming recorder
-├── voice.ts                 # Multimodal audio transcription client
-├── executor.ts              # Command runner, notification dispatcher & safety intercepts
-├── config.ts                # Model negotiation wiring, pins & API key resolver
-├── model_negotiation.ts     # Runtime model selection vs Gemini's models list (+ tests)
-├── history.ts               # Rolling buffer and persistent JSONL history handlers
-├── install.sh               # One-step automated installer
-├── package.json
-├── tsconfig.json
-├── .env.example             # Example environment configuration
-├── LICENSE                  # WTFPL License
-└── README.md
-```
-
----
-
-## setup & quickstart
-
-### 1. one-step automated install (recommended)
-clone the repository anywhere and run the installer — it does the linking, you do the watching:
 ```bash
 git clone https://github.com/casuconsulto/hypr-spotlight-harness.git
 cd hypr-spotlight-harness
 ./install.sh
 ```
-the installer automatically:
-- Checks system dependencies (`bun`, `kitty`, `wofi`, `ffmpeg`).
-- Links the repository into `~/.config/hypr/harness`.
-- Generates a secure `~/.config/hypr/harness/.env` (mode `600`) if not already present.
-- Links `hypr-spotlight`, `hypr-quake-toggle`, and `hypr-voice` into `~/.local/bin/`.
 
-### 2. configure your API key
-Edit `~/.config/hypr/harness/.env`:
+the installer checks system dependencies (`bun`, `kitty`, `wofi`,
+`ffmpeg`), links the repository into `~/.config/hypr/harness`,
+generates a `~/.config/hypr/harness/.env` (mode `600`) if one is not
+already present, and links `hypr-spotlight`, `hypr-quake-toggle`,
+and `hypr-voice` into `~/.local/bin/`.
+
+then put your Gemini api key in `~/.config/hypr/harness/.env`:
+
 ```ini
-GEMINI_API_KEY=AIzaSy...your_gemini_api_key_here
+GEMINI_API_KEY=<your key>
 ```
 
-### 3. configure Hyprland
+## configure Hyprland
 
-#### Hyprland Lua (`~/.config/hypr/hyprland.lua`):
+lua (`~/.config/hypr/hyprland.lua`):
+
 ```lua
 local mainMod = "SUPER"
 
@@ -151,7 +140,8 @@ hl.bind(mainMod .. " + SHIFT + SPACE", hl.dsp.exec_cmd("~/.local/bin/hypr-voice"
 hl.bind(mainMod .. " + grave", hl.dsp.exec_cmd("~/.local/bin/hypr-quake-toggle"))
 ```
 
-#### legacy Hyprland config (`~/.config/hypr/hyprland.conf`):
+legacy config (`~/.config/hypr/hyprland.conf`):
+
 ```ini
 windowrule {
     name = hypr-spotlight-floating
@@ -179,33 +169,41 @@ bind = SUPER, grave, exec, ~/.local/bin/hypr-quake-toggle
 ```
 
 reload Hyprland, so it notices its new toys:
+
 ```bash
 hyprctl reload
 ```
 
----
+## structure
 
-## operating instructions
+the repository is installed/linked to `~/.config/hypr/harness/`.
 
-1. **Spotlight Launcher (`SUPER + SPACE`)**:
-   - `check disk space` -> Opens an ephemeral floating card displaying `df -h`.
-   - `model` -> Opens an interactive GTK table to pick the active Gemini model.
-   - `history pacman` -> Shows past package commands run through the harness.
-2. **Push-to-Talk Voice (`SUPER + SHIFT + SPACE`)**:
-   - Tap once and speak naturally (e.g. *"Show my memory usage"*). It auto-detects when you finish speaking and executes immediately.
-   - Or tap again to manually submit right away.
-3. **Quake Dropdown Console (`SUPER + \``)**:
-   - Type `/` for a live command dropdown (`/history`, `/model`, `/clear`, `/status`, `/help`, `/reset`, `/exit`).
-   - Type `@` to autocomplete files and inject their contents directly into your query.
-   - Run multi-step tasks continuously without opening extra windows.
-   - If an error occurs, the console displays the failure and automatically retries with corrected logic.
-
----
+- `bin/` — the three launchers: `hypr-spotlight` (wofi bar),
+  `hypr-quake-toggle` (dropdown toggle), `hypr-voice` (push-to-talk
+  recording and submission)
+- `ui/` — `style.css` (dark pill theme for wofi) and `wofi.conf`
+  (line configuration and window geometry)
+- `agent.ts` — Gemini client, tool definitions, inspection loop
+- `cli.ts` — spotlight CLI coordinator, session history, model
+  switcher
+- `quake_console.ts` — quake TUI console, popup autocomplete,
+  self-healing retries
+- `vad_record.ts` / `voice.ts` — voice activity detection recorder
+  and multimodal transcription client
+- `executor.ts` — command runner, notification dispatcher, safety
+  intercepts
+- `config.ts` / `model_negotiation.ts` — model negotiation wiring,
+  pins, api key resolver; runtime model selection against Gemini's
+  models list (with `model_negotiation.test.ts`)
+- `history.ts` — rolling buffer and persistent JSONL history
+- `install.sh`, `package.json`, `tsconfig.json`, `.env.example`
 
 ## tests
 
-`bun test` runs the model-negotiation tests (`model_negotiation.test.ts`).
+`bun test` runs the model-negotiation tests
+(`model_negotiation.test.ts`).
 
 ## license
 
-DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE (WTFPL). see [LICENSE](LICENSE) for details. the license is the documentation voice already; it needed no help.
+DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE (WTFPL). see
+[LICENSE](LICENSE) for details.
